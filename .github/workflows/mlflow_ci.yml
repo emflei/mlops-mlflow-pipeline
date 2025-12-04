@@ -20,7 +20,7 @@ jobs:
       - name: Install dependencies
         run: |
           pip install -r requirements.txt
-          pip install mlflow scikit-learn pandas pytest
+          pip install mlflow scikit-learn pandas pytest fastapi httpx
 
       - name: Run unit tests
         run: |
