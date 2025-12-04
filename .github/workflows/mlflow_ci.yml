@@ -1,0 +1,31 @@
+name: MLflow CI
+
+on:
+  push:
+    branches: [ main ]
+
+jobs:
+  test-train:
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Install dependencies
+        run: |
+          pip install -r requirements.txt
+          pip install mlflow scikit-learn pandas pytest
+
+      - name: Run unit tests
+        run: |
+          pytest
+
+      - name: Train model using MLflow
+        run: |
+          mlflow run . -e train -P n_estimators=150 -P max_depth=6

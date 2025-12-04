@@ -1,0 +1,22 @@
+# Python
+__pycache__/
+*.pyc
+
+# Virtual environments
+.venv/
+env/
+venv/
+
+# MLflow run artifacts (HUGE)
+mlruns/
+
+# Data files
+*.csv
+*.xlsx
+
+# OS / Editor
+.DS_Store
+.vscode/
+
+# Docker build artifacts
+*.log

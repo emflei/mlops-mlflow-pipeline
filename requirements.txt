@@ -1,0 +1,9 @@
+mlflow==3.6.0
+scikit-learn
+pandas
+numpy
+fastapi
+uvicorn[standard]
+matplotlib
+shap
+pydantic
