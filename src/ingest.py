@@ -3,9 +3,6 @@ import mlflow
 from sklearn.datasets import load_breast_cancer
 import pandas as pd
 
-# Point MLflow at your local tracking directory
-mlflow.set_tracking_uri("file:///C:/mlops-mlflow/mlruns")
-
 
 def ingest(output_path: str = "data/breast_cancer.csv") -> None:
     # Make sure all runs go into the same experiment

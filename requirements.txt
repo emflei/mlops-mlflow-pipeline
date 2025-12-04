@@ -7,3 +7,4 @@ uvicorn[standard]
 matplotlib
 shap
 pydantic
+httpx

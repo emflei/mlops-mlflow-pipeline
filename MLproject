@@ -1,4 +1,5 @@
 name: mlflow_lifecycle_pipeline
+env_manager: local
 
 entry_points:
   ingest:
