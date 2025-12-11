@@ -4,7 +4,13 @@ import click
 import mlflow
 import pandas as pd
 from sklearn.ensemble import RandomForestClassifier
-from sklearn.metrics import roc_auc_score
+from sklearn.metrics import (
+    roc_auc_score,
+    accuracy_score,
+    precision_score,
+    recall_score,
+    f1_score,
+)
 from sklearn.model_selection import train_test_split
 
 EXPERIMENT_NAME = "mlflow_lifecycle"
@@ -70,8 +76,17 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     )
     model.fit(X_train, y_train)
 
+    # Probabilities for the positive class
     y_proba = model.predict_proba(X_test)[:, 1]
     auc = roc_auc_score(y_test, y_proba)
+
+    # Thresholded predictions at 0.5 for "confusion-matrix" style metrics
+    y_pred = (y_proba >= 0.5).astype(int)
+
+    accuracy = accuracy_score(y_test, y_pred)
+    precision = precision_score(y_test, y_pred)
+    recall = recall_score(y_test, y_pred)
+    f1 = f1_score(y_test, y_pred)
 
     # --------------------
     # 3. Log params & metrics
@@ -81,7 +96,12 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     # - or create a new run in EXPERIMENT_NAME when called directly
     mlflow.log_param("n_estimators", n_estimators)
     mlflow.log_param("max_depth", max_depth)
+
     mlflow.log_metric("auc", auc)
+    mlflow.log_metric("accuracy", accuracy)
+    mlflow.log_metric("precision", precision)
+    mlflow.log_metric("recall", recall)
+    mlflow.log_metric("f1", f1)
 
     # --------------------
     # 4. Log the model as plain artifacts (no registry, no mlflow-artifacts)
@@ -91,6 +111,7 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     if os.path.exists(local_model_dir):
         # avoid old files persisting between runs
         import shutil
+
         shutil.rmtree(local_model_dir)
 
     mlflow.sklearn.save_model(model, local_model_dir)
@@ -98,7 +119,14 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     # Log that directory into the run's artifacts under "model/"
     mlflow.log_artifacts(local_model_dir, artifact_path="model")
 
-    print(f"Model trained, AUC={auc:.4f}")
+    print(
+        f"Model trained. "
+        f"AUC={auc:.4f}, "
+        f"Accuracy={accuracy:.4f}, "
+        f"Precision={precision:.4f}, "
+        f"Recall={recall:.4f}, "
+        f"F1={f1:.4f}"
+    )
 
 
 if __name__ == "__main__":
