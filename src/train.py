@@ -11,7 +11,7 @@ from sklearn.metrics import (
     recall_score,
     f1_score,
 )
-from sklearn.model_selection import train_test_split
+from sklearn.model_selection import train_test_split, StratifiedKFold, cross_val_score
 
 EXPERIMENT_NAME = "mlflow_lifecycle"
 
@@ -67,16 +67,36 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     )
 
     # --------------------
-    # 2. Train model
+    # 2. Define model
     # --------------------
     model = RandomForestClassifier(
         n_estimators=n_estimators,
         max_depth=max_depth,
         random_state=42,
     )
+
+    # --------------------
+    # 2a. Lightweight cross-validation on the training split
+    # --------------------
+    # Use 3-fold StratifiedKFold to demonstrate proper CV without big slowdown.
+    cv = StratifiedKFold(n_splits=3, shuffle=True, random_state=42)
+    cv_auc_scores = cross_val_score(
+        model,
+        X_train,
+        y_train,
+        cv=cv,
+        scoring="roc_auc",
+        n_jobs=-1,
+    )
+    cv_auc_mean = float(cv_auc_scores.mean())
+    cv_auc_std = float(cv_auc_scores.std())
+
+    # --------------------
+    # 2b. Train final model on the full training set
+    # --------------------
     model.fit(X_train, y_train)
 
-    # Probabilities for the positive class
+    # Probabilities for the positive class on the held-out test set
     y_proba = model.predict_proba(X_test)[:, 1]
     auc = roc_auc_score(y_test, y_proba)
 
@@ -91,12 +111,14 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     # --------------------
     # 3. Log params & metrics
     # --------------------
-    # _get_or_start_run() inside MLflow will:
-    # - attach logs to the active project run (when using `mlflow run`)
-    # - or create a new run in EXPERIMENT_NAME when called directly
     mlflow.log_param("n_estimators", n_estimators)
     mlflow.log_param("max_depth", max_depth)
 
+    # Cross-validation metrics (on training split)
+    mlflow.log_metric("cv_auc_mean", cv_auc_mean)
+    mlflow.log_metric("cv_auc_std", cv_auc_std)
+
+    # Holdout test metrics
     mlflow.log_metric("auc", auc)
     mlflow.log_metric("accuracy", accuracy)
     mlflow.log_metric("precision", precision)
@@ -120,7 +142,8 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     mlflow.log_artifacts(local_model_dir, artifact_path="model")
 
     print(
-        f"Model trained. "
+        "Model trained. "
+        f"CV AUC mean={cv_auc_mean:.4f} (std={cv_auc_std:.4f}), "
         f"AUC={auc:.4f}, "
         f"Accuracy={accuracy:.4f}, "
         f"Precision={precision:.4f}, "
