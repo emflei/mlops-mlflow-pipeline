@@ -10,8 +10,11 @@ from sklearn.metrics import (
     precision_score,
     recall_score,
     f1_score,
+    confusion_matrix,
 )
 from sklearn.model_selection import train_test_split, StratifiedKFold, GridSearchCV
+import matplotlib.pyplot as plt
+from sklearn.metrics import ConfusionMatrixDisplay
 
 EXPERIMENT_NAME = "mlflow_lifecycle"
 
@@ -27,25 +30,32 @@ EXPERIMENT_NAME = "mlflow_lifecycle"
     "--n_estimators",
     default=100,
     type=int,
-    help="Baseline number of trees in the random forest "
-         "(used as the center of the tuning grid).",
+    help=(
+        "Baseline number of trees in the random forest "
+        "(used as the center of the tuning grid)."
+    ),
 )
 @click.option(
     "--max_depth",
     default=5,
     type=int,
-    help="Baseline maximum depth of each tree "
-         "(used as the center of the tuning grid).",
+    help=(
+        "Baseline maximum depth of each tree "
+        "(used as the center of the tuning grid)."
+    ),
 )
 def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     """
     Train a RandomForestClassifier on the breast cancer dataset and log
-    parameters, metrics, and the model to MLflow.
+    parameters, metrics, model, confusion matrix plot, and feature importances
+    to MLflow.
 
     Includes:
-      * 3-fold StratifiedKFold cross-validation AUC
-      * Light hyperparameter tuning (GridSearchCV)
+      * Light hyperparameter tuning (GridSearchCV with 3-fold StratifiedKFold)
+      * Cross-validation AUC (cv_auc_mean, cv_auc_std)
       * Final evaluation on a held-out test set
+      * Confusion matrix plot
+      * Feature importance table
 
     Works in both modes:
       * directly: `python src/train.py`
@@ -79,11 +89,9 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     base_model = RandomForestClassifier(random_state=42)
 
     # Lightweight grid centered around the CLI inputs.
-    # Keeps runtime small but demonstrates understanding of hyperparameter tuning.
     n_estimators_grid = sorted(
         {max(10, n_estimators - 50), n_estimators, n_estimators + 50}
     )
-    # Ensure max_depth candidates are >= 2
     max_depth_grid = sorted(
         {max(2, max_depth - 2), max_depth, max_depth + 2}
     )
@@ -118,7 +126,7 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     # --------------------
     # 2b. Evaluate best model on the held-out test set
     # --------------------
-    # (GridSearchCV has already refit best_model on X_train by default.)
+    # GridSearchCV refits best_model on X_train by default.
     y_proba = best_model.predict_proba(X_test)[:, 1]
     auc = roc_auc_score(y_test, y_proba)
 
@@ -133,15 +141,15 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     # --------------------
     # 3. Log params & metrics
     # --------------------
-    # Log the *input* (baseline) hyperparameters
+    # Input (baseline) hyperparameters
     mlflow.log_param("input_n_estimators", n_estimators)
     mlflow.log_param("input_max_depth", max_depth)
 
-    # Log the tuning grid (for transparency)
+    # Tuning grid
     mlflow.log_param("tuning_n_estimators_grid", n_estimators_grid)
     mlflow.log_param("tuning_max_depth_grid", max_depth_grid)
 
-    # Log the best hyperparameters from GridSearchCV
+    # Best hyperparameters
     mlflow.log_param("best_n_estimators", best_params["n_estimators"])
     mlflow.log_param("best_max_depth", best_params["max_depth"])
 
@@ -157,9 +165,47 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
     mlflow.log_metric("f1", f1)
 
     # --------------------
-    # 4. Log the model as plain artifacts (no registry, no mlflow-artifacts)
+    # 4. Confusion matrix plot & feature importance artifacts
     # --------------------
-    # Save best model to a local directory
+    # Create local artifacts folder
+    artifacts_dir = "artifacts"
+    os.makedirs(artifacts_dir, exist_ok=True)
+
+    # 4a. Confusion matrix plot
+    cm = confusion_matrix(y_test, y_pred)
+    disp = ConfusionMatrixDisplay(confusion_matrix=cm, display_labels=[0, 1])
+
+    plt.figure()
+    disp.plot(values_format="d")
+    plt.title("Confusion Matrix - Test Set")
+    cm_path = os.path.join(artifacts_dir, "confusion_matrix.png")
+    plt.savefig(cm_path, bbox_inches="tight")
+    plt.close()
+
+    # 4b. Feature importances
+    importances = best_model.feature_importances_
+    feature_importances = pd.DataFrame(
+        {
+            "feature": X.columns,
+            "importance": importances,
+        }
+    ).sort_values("importance", ascending=False)
+
+    fi_path = os.path.join(artifacts_dir, "feature_importances.csv")
+    feature_importances.to_csv(fi_path, index=False)
+
+    # Log top feature name as a param for quick reference
+    if not feature_importances.empty:
+        top_feature = feature_importances.iloc[0]["feature"]
+        mlflow.log_param("top_feature", top_feature)
+
+    # Log artifacts to MLflow
+    mlflow.log_artifact(cm_path, artifact_path="plots")
+    mlflow.log_artifact(fi_path, artifact_path="feature_importances")
+
+    # --------------------
+    # 5. Log the model as plain artifacts (no registry, no mlflow-artifacts)
+    # --------------------
     local_model_dir = "rf_model"
     if os.path.exists(local_model_dir):
         # avoid old files persisting between runs
@@ -168,8 +214,6 @@ def train(data_path: str, n_estimators: int, max_depth: int) -> None:
         shutil.rmtree(local_model_dir)
 
     mlflow.sklearn.save_model(best_model, local_model_dir)
-
-    # Log that directory into the run's artifacts under "model/"
     mlflow.log_artifacts(local_model_dir, artifact_path="model")
 
     print(
